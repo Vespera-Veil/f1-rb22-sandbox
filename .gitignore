@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# Python
+backend/.venv/
+.venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# FastF1 cache (large downloaded telemetry)
+backend/fastf1_cache/
+fastf1_cache/
+
+# Environment & OS
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

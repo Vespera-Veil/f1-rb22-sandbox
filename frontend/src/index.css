@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  --rb-bg: #07090f;
+  --rb-panel: rgba(11, 16, 30, 0.78);
+  --rb-panel-border: rgba(130, 168, 255, 0.16);
+  --rb-navy: #0b1f5c;
+  --rb-electric: #1e5bff;
+  --rb-cyan: #22d3ee;
+  --rb-red: #e10600;
+  --rb-yellow: #ffd700;
+  --rb-white: #f4f7fc;
+  --ferrari-red: #dc2626;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--rb-bg);
+  color: var(--rb-white);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+.font-display {
+  font-family: "Chakra Petch", "Inter", sans-serif;
+}
+
+.font-mono-tech {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-panel {
+  background: linear-gradient(155deg, rgba(12, 18, 34, 0.84), rgba(7, 10, 20, 0.78));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--rb-panel-border);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hud-panel-subtle {
+  background: rgba(9, 13, 24, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+/* Custom slim F1 pit-wall range slider */
+input[type="range"].rb-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  outline: none;
+}
+
+input[type="range"].rb-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f4f7fc;
+  border: 2px solid #1e5bff;
+  box-shadow: 0 0 10px rgba(30, 91, 255, 0.7);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+input[type="range"].rb-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+input[type="range"].rb-slider-red::-webkit-slider-thumb {
+  border-color: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);
+}
+
+/* Thin dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(7, 9, 15, 0.4);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(59, 130, 246, 0.65);
+}
+
+@keyframes subtlePulse {
+  0%, 100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-subtle-pulse {
+  animation: subtlePulse 2.2s ease-in-out infinite;
+}
+
+.rb-carbon-grid {
+  background-image:
+    linear-gradient(rgba(30, 91, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 91, 255, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
