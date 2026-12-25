@@ -7,6 +7,7 @@ import numpy as np
 
 from .models import (
     Compound,
+    PitLanePoint,
     SessionPayload,
     SessionSummary,
     TireCompoundModel,
@@ -38,14 +39,37 @@ def _catmull_rom_closed(ctrl: np.ndarray, n_samples: int) -> np.ndarray:
     return pts
 
 
-def _build_telemetry_points(
+def _catmull_rom_open(ctrl: np.ndarray, n_samples: int) -> tuple[np.ndarray, np.ndarray]:
+    """Uniformly sample an open 3D Catmull-Rom spline with clamped endpoints."""
+    m = len(ctrl)
+    t_vals = np.linspace(0.0, m - 1, n_samples, endpoint=True)
+    pts = np.zeros((n_samples, 3), dtype=np.float64)
+    for i, t in enumerate(t_vals):
+        seg = min(m - 2, int(math.floor(t)))
+        u = t - seg
+        p0 = ctrl[max(0, seg - 1)]
+        p1 = ctrl[seg]
+        p2 = ctrl[min(m - 1, seg + 1)]
+        p3 = ctrl[min(m - 1, seg + 2)]
+        u2 = u * u
+        u3 = u2 * u
+        pts[i] = 0.5 * (
+            (2.0 * p1)
+            + (-p0 + p2) * u
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u2
+            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u3
+        )
+    return pts, t_vals
+
+
+def _build_telemetry_points_with_offset(
     ctrl: np.ndarray,
     total_length_m: float,
     max_speed_kmh: float = 326.0,
     min_speed_kmh: float = 78.0,
     ver_straight_bias: float = 1.8,
     n_samples: int = 360,
-) -> List[TrackPoint]:
+) -> tuple[List[TrackPoint], tuple[float, float, float]]:
     raw = _catmull_rom_closed(ctrl, n_samples * 2)
     # Resample by arc length for smooth uniform spacing
     diffs = np.diff(np.vstack([raw, raw[0]]), axis=0)
@@ -62,11 +86,12 @@ def _build_telemetry_points(
     )
 
     # Scale horizontally to realistic circuit footprint (~600-800m normalized visual scale)
-    scale = 1.0
-    pts[:, 0] -= pts[:, 0].mean()
-    pts[:, 2] -= pts[:, 2].mean()
-    pts[:, 1] -= pts[:, 1].min()
-    pts = pts * scale
+    mx = float(pts[:, 0].mean())
+    min_y = float(pts[:, 1].min())
+    mz = float(pts[:, 2].mean())
+    pts[:, 0] -= mx
+    pts[:, 2] -= mz
+    pts[:, 1] -= min_y
 
     # Compute 2D horizontal curvature for realistic corner speed profile
     prev_p = np.roll(pts[:, [0, 2]], 1, axis=0)
@@ -151,7 +176,37 @@ def _build_telemetry_points(
                 sector=sector,
             )
         )
+    return points, (mx, min_y, mz)
+
+
+def _build_telemetry_points(
+    ctrl: np.ndarray,
+    total_length_m: float,
+    max_speed_kmh: float = 326.0,
+    min_speed_kmh: float = 78.0,
+    ver_straight_bias: float = 1.8,
+    n_samples: int = 360,
+) -> List[TrackPoint]:
+    points, _ = _build_telemetry_points_with_offset(
+        ctrl,
+        total_length_m=total_length_m,
+        max_speed_kmh=max_speed_kmh,
+        min_speed_kmh=min_speed_kmh,
+        ver_straight_bias=ver_straight_bias,
+        n_samples=n_samples,
+    )
     return points
+
+
+def _nearest_track_progress(track_points: List[TrackPoint], x: float, z: float) -> float:
+    best_idx = 0
+    best_d2 = float("inf")
+    for idx, pt in enumerate(track_points):
+        d2 = (pt.x - x) ** 2 + (pt.z - z) ** 2
+        if d2 < best_d2:
+            best_d2 = d2
+            best_idx = idx
+    return round(best_idx / max(1, len(track_points)), 4)
 
 
 def _make_tire_model(
@@ -285,7 +340,113 @@ def _build_bahrain() -> SessionPayload:
     )
 
 
+def _build_abudhabi() -> SessionPayload:
+    # Authentic Yas Marina Circuit (counter-clockwise) with Turn 1 bridge over the subterranean pit exit tunnel
+    ctrl = np.array(
+        [
+            [-120.0, 2.0, 0.0],
+            [0.0, 2.0, 0.0],
+            [115.0, 2.4, 0.0],
+            [152.0, 3.6, -14.0],
+            [148.0, 3.8, -46.0],     # Turn 1 overpass bridge deck (directly above pit exit tunnel)
+            [140.0, 4.0, -76.0],
+            [128.0, 4.2, -118.0],    # T2-T3-T4 fast Esses
+            [156.0, 5.0, -168.0],
+            [132.0, 4.5, -218.0],
+            [144.0, 3.5, -254.0],    # T5 Hairpin
+            [120.0, 3.0, -268.0],
+            [94.0, 2.8, -246.0],
+            [-20.0, 2.5, -238.0],    # 1.2 km Back Straight
+            [-165.0, 2.2, -230.0],
+            [-224.0, 2.2, -222.0],   # T6-T7 Chicane
+            [-212.0, 2.2, -190.0],
+            [-182.0, 2.2, -180.0],
+            [-55.0, 2.4, -172.0],    # Second Straight
+            [42.0, 2.6, -158.0],
+            [68.0, 3.8, -124.0],     # Banked T9 Marsa Corner
+            [36.0, 3.2, -88.0],
+            [-28.0, 2.5, -88.0],
+            [-88.0, 2.2, -92.0],     # Marina Run
+            [-144.0, 2.0, -76.0],
+            [-180.0, 2.0, -56.0],    # T12-T14 Yas Hotel section
+            [-192.0, 2.0, -24.0],
+            [-166.0, 2.0, -2.0],
+            [-162.0, 2.0, 24.0],     # Final T15-T16
+            [-128.0, 2.0, 12.0],
+        ],
+        dtype=np.float64,
+    )
+    pit_ctrl = np.array(
+        [
+            [-130.0, 2.0, 4.0],      # Pit entry off final corner
+            [-105.0, 2.0, -14.0],
+            [-75.0, 2.0, -22.0],
+            [-65.0, 2.0, -22.0],     # P房 pit boxes start
+            [0.0, 2.0, -22.0],
+            [75.0, 2.0, -22.0],      # P房 pit boxes end
+            [92.0, 1.0, -22.0],      # Pit exit tunnel dive entry
+            [116.0, -4.2, -26.0],
+            [136.0, -8.5, -36.0],
+            [154.0, -9.0, -48.0],    # Directly underneath Turn 1 (main y=3.8 vs tunnel y=-9.0)
+            [174.0, -7.2, -68.0],    # Emerges on outside (driver's right) of T1/T2
+            [170.0, -2.5, -94.0],    # Climbing uphill ramp
+            [155.0, 2.0, -114.0],
+            [138.0, 4.1, -130.0],    # Merges smoothly onto outside of T2/T3
+        ],
+        dtype=np.float64,
+    )
+
+    track_points, (mx, min_y, mz) = _build_telemetry_points_with_offset(
+        ctrl, total_length_m=5281.0, max_speed_kmh=324.0, min_speed_kmh=70.0, ver_straight_bias=2.2
+    )
+    pit_raw, pit_t = _catmull_rom_open(pit_ctrl, 96)
+    pit_lane_points: List[PitLanePoint] = []
+    for p, t in zip(pit_raw, pit_t):
+        y_raw = float(p[1])
+        is_pit_box = 2.8 <= float(t) <= 5.2
+        is_tunnel = (5.85 <= float(t) <= 11.15) and (y_raw < 1.2)
+        pit_lane_points.append(
+            PitLanePoint(
+                x=round(float(p[0]) - mx, 2),
+                y=round(y_raw - min_y, 2),
+                z=round(float(p[2]) - mz, 2),
+                is_tunnel=is_tunnel,
+                is_pit_box=is_pit_box,
+            )
+        )
+
+    pit_entry_progress = _nearest_track_progress(track_points, pit_lane_points[0].x, pit_lane_points[0].z)
+    pit_exit_progress = _nearest_track_progress(track_points, pit_lane_points[-1].x, pit_lane_points[-1].z)
+
+    # Yas Marina C3/C4/C5 softer compound selection
+    tire_models: Dict[Compound, TireCompoundModel] = {
+        "SOFT": _make_tire_model("SOFT", 0.0, 0.125, 12, 0.052, 22, 301),
+        "MEDIUM": _make_tire_model("MEDIUM", 0.56, 0.072, 20, 0.030, 32, 302),
+        "HARD": _make_tire_model("HARD", 1.15, 0.042, 31, 0.018, 44, 303),
+    }
+    return SessionPayload(
+        id="abudhabi_2026",
+        year=2026,
+        grand_prix="Abu Dhabi Grand Prix",
+        circuit_name="Yas Marina Circuit",
+        total_laps=58,
+        pit_loss_green_s=21.8,
+        pit_loss_vsc_s=13.6,
+        pit_loss_sc_s=9.8,
+        base_lap_time_s=86.8,
+        driver_a="VER",
+        driver_b="LEC",
+        track_points=track_points,
+        pit_lane_points=pit_lane_points,
+        pit_entry_progress=pit_entry_progress,
+        pit_exit_progress=pit_exit_progress,
+        tire_models=tire_models,
+        source="bundled",
+    )
+
+
 BUNDLED_SESSIONS: Dict[str, SessionPayload] = {
+    "abudhabi_2026": _build_abudhabi(),
     "suzuka_2026": _build_suzuka(),
     "bahrain_2026": _build_bahrain(),
 }

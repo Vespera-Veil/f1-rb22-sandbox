@@ -4,6 +4,7 @@ import type {
   GapBin,
   HeatmapCell,
   LapTracePoint,
+  PitLanePoint,
   SessionPayload,
   SessionSummary,
   SimulateRequest,
@@ -47,13 +48,52 @@ function catmullRomClosed(ctrl: [number, number, number][], nSamples: number): [
   return out;
 }
 
-function buildTelemetry(
+function catmullRomOpen(ctrl: [number, number, number][], nSamples: number): { pts: [number, number, number][]; tVals: number[] } {
+  const m = ctrl.length;
+  const pts: [number, number, number][] = [];
+  const tVals: number[] = [];
+  for (let i = 0; i < nSamples; i++) {
+    const t = (i / (nSamples - 1)) * (m - 1);
+    const seg = Math.min(m - 2, Math.floor(t));
+    const u = t - seg;
+    const p0 = ctrl[Math.max(0, seg - 1)];
+    const p1 = ctrl[seg];
+    const p2 = ctrl[Math.min(m - 1, seg + 1)];
+    const p3 = ctrl[Math.min(m - 1, seg + 2)];
+    const u2 = u * u;
+    const u3 = u2 * u;
+    pts.push([
+      0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * u + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3),
+      0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3),
+      0.5 * (2 * p1[2] + (-p0[2] + p2[2]) * u + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * u2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * u3),
+    ]);
+    tVals.push(t);
+  }
+  return { pts, tVals };
+}
+
+function nearestTrackProgress(points: TrackPoint[], x: number, z: number): number {
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const dx = points[i].x - x;
+    const dz = points[i].z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  return Number((bestIdx / Math.max(1, points.length)).toFixed(4));
+}
+
+function buildTelemetryWithOffset(
   ctrl: [number, number, number][],
   totalLenM: number,
   maxSpeed = 328,
   minSpeed = 74,
   verBias = 2.4
-): TrackPoint[] {
+): { points: TrackPoint[]; offset: [number, number, number] } {
   const n = 360;
   const raw = catmullRomClosed(ctrl, n * 2);
   const cum: number[] = [0];
@@ -119,7 +159,7 @@ function buildTelemetry(
     for (let i = 0; i < n; i++) speeds[i] = Math.min(speeds[i], speeds[(i - 1 + n) % n] + 10.5);
   }
 
-  return pts.map((p, i) => {
+  const points = pts.map((p, i) => {
     const sv = speeds[i];
     const sNext = speeds[(i + 2) % n];
     const dv = sNext - sv;
@@ -141,8 +181,19 @@ function buildTelemetry(
       gear_ver: gear,
       active_aero_ver: sv >= 262 && throttle >= 0.85 && brake < 0.05 ? "straight" : "corner",
       sector: frac < 0.33 ? 1 : frac < 0.67 ? 2 : 3,
-    };
+    } as TrackPoint;
   });
+  return { points, offset: [mx, minY, mz] };
+}
+
+function buildTelemetry(
+  ctrl: [number, number, number][],
+  totalLenM: number,
+  maxSpeed = 328,
+  minSpeed = 74,
+  verBias = 2.4
+): TrackPoint[] {
+  return buildTelemetryWithOffset(ctrl, totalLenM, maxSpeed, minSpeed, verBias).points;
 }
 
 function makeTire(compound: Compound, base: number, lin: number, cliff: number, quad: number, maxAge: number, seed: number): TireCompoundModel {
@@ -175,7 +226,62 @@ const BAHRAIN_CTRL: [number, number, number][] = [
   [-215, 3.8, -42], [-180, 2.0, 18], [-115, 0.5, 10],
 ];
 
+const ABUDHABI_CTRL: [number, number, number][] = [
+  [-120, 2.0, 0], [0, 2.0, 0], [115, 2.4, 0], [152, 3.6, -14], [148, 3.8, -46], [140, 4.0, -76],
+  [128, 4.2, -118], [156, 5.0, -168], [132, 4.5, -218], [144, 3.5, -254], [120, 3.0, -268], [94, 2.8, -246],
+  [-20, 2.5, -238], [-165, 2.2, -230], [-224, 2.2, -222], [-212, 2.2, -190], [-182, 2.2, -180],
+  [-55, 2.4, -172], [42, 2.6, -158], [68, 3.8, -124], [36, 3.2, -88], [-28, 2.5, -88],
+  [-88, 2.2, -92], [-144, 2.0, -76], [-180, 2.0, -56], [-192, 2.0, -24], [-166, 2.0, -2],
+  [-162, 2.0, 24], [-128, 2.0, 12],
+];
+
+const ABUDHABI_PIT_CTRL: [number, number, number][] = [
+  [-130, 2.0, 4], [-105, 2.0, -14], [-75, 2.0, -22], [-65, 2.0, -22], [0, 2.0, -22], [75, 2.0, -22],
+  [92, 1.0, -22], [116, -4.2, -26], [136, -8.5, -36], [154, -9.0, -48],
+  [174, -7.2, -68], [170, -2.5, -94], [155, 2.0, -114], [138, 4.1, -130],
+];
+
+function buildAbuDhabiSession(): SessionPayload {
+  const { points, offset } = buildTelemetryWithOffset(ABUDHABI_CTRL, 5281, 324, 70, 2.2);
+  const { pts: pitRaw, tVals: pitT } = catmullRomOpen(ABUDHABI_PIT_CTRL, 96);
+  const pit_lane_points: PitLanePoint[] = pitRaw.map((p, idx) => {
+    const t = pitT[idx];
+    const yRaw = p[1];
+    return {
+      x: Number((p[0] - offset[0]).toFixed(2)),
+      y: Number((yRaw - offset[1]).toFixed(2)),
+      z: Number((p[2] - offset[2]).toFixed(2)),
+      is_pit_box: t >= 2.8 && t <= 5.2,
+      is_tunnel: t >= 5.85 && t <= 11.15 && yRaw < 1.2,
+    };
+  });
+  return {
+    id: "abudhabi_2026",
+    year: 2026,
+    grand_prix: "Abu Dhabi Grand Prix",
+    circuit_name: "Yas Marina Circuit",
+    total_laps: 58,
+    pit_loss_green_s: 21.8,
+    pit_loss_vsc_s: 13.6,
+    pit_loss_sc_s: 9.8,
+    base_lap_time_s: 86.8,
+    driver_a: "VER",
+    driver_b: "LEC",
+    track_points: points,
+    pit_lane_points,
+    pit_entry_progress: nearestTrackProgress(points, pit_lane_points[0].x, pit_lane_points[0].z),
+    pit_exit_progress: nearestTrackProgress(points, pit_lane_points[pit_lane_points.length - 1].x, pit_lane_points[pit_lane_points.length - 1].z),
+    tire_models: {
+      SOFT: makeTire("SOFT", 0, 0.125, 12, 0.052, 22, 301),
+      MEDIUM: makeTire("MEDIUM", 0.56, 0.072, 20, 0.030, 32, 302),
+      HARD: makeTire("HARD", 1.15, 0.042, 31, 0.018, 44, 303),
+    },
+    source: "bundled",
+  };
+}
+
 export const FALLBACK_SESSIONS: Record<string, SessionPayload> = {
+  abudhabi_2026: buildAbuDhabiSession(),
   suzuka_2026: {
     id: "suzuka_2026",
     year: 2026,

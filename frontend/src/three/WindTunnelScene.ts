@@ -3,52 +3,204 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { buildRB22Car, loadCustomCarGLB, type RB22CarRig } from "./buildRB22Car";
 import type { AeroState, WindCameraPreset } from "../types/f1";
 
 const CAMERA_PRESETS: Record<WindCameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-  hero: { pos: [-4.4, 1.85, -4.3], target: [0.0, 0.42, 0.1] },
+  hero: { pos: [-4.9, 1.82, -4.65], target: [0.0, 0.42, 0.08] },
   frontWing: { pos: [-2.1, 0.72, -3.7], target: [0.0, 0.25, -2.1] },
   diffuser: { pos: [3.2, 1.32, 4.1], target: [0.0, 0.48, 1.7] },
   topDown: { pos: [0.01, 7.6, 0.1], target: [0.0, 0.25, 0.0] },
 };
 
-/** Build a Milton Keynes overhead lightbox HDRI environment via PMREMGenerator. */
+function createSoftboxGradientTexture(
+  r: number,
+  g: number,
+  b: number,
+  vertical = false
+): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  const grad = vertical
+    ? ctx.createLinearGradient(0, 0, 0, 256)
+    : ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0.0, `rgba(${r},${g},${b},0.0)`);
+  grad.addColorStop(0.2, `rgba(${r},${g},${b},0.65)`);
+  grad.addColorStop(0.5, `rgba(${r},${g},${b},1.0)`);
+  grad.addColorStop(0.8, `rgba(${r},${g},${b},0.65)`);
+  grad.addColorStop(1.0, `rgba(${r},${g},${b},0.0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Build an automotive photographic light-tent HDRI environment via PMREMGenerator. */
 function buildStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x050812);
+  envScene.background = new THREE.Color(0x060b16);
 
-  // Crisp overhead linear softboxes for high-gloss RB22 clearcoat reflections
-  const panelGeo = new THREE.PlaneGeometry(18, 2.2);
-  const brightWhite = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 3.8, 4.4), side: THREE.DoubleSide });
-  const coolBlue = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 1.25, 3.2), side: THREE.DoubleSide });
-  const warmRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.28, 0.22), side: THREE.DoubleSide });
+  const whiteTex = createSoftboxGradientTexture(255, 255, 255, true);
+  const blueTex = createSoftboxGradientTexture(95, 175, 255, false);
+  const redTex = createSoftboxGradientTexture(255, 65, 55, false);
 
-  for (const x of [-4.2, 0, 4.2]) {
+  // Curved automotive cyclorama ceiling light dome
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.22, 0.30, 0.48),
+    side: THREE.BackSide,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(18, 24, 16), domeMat);
+  envScene.add(dome);
+
+  // Broad overhead studio softbox diffuser (wide smooth reflections, no harsh zebra bars)
+  const panelGeo = new THREE.PlaneGeometry(5.6, 22);
+  const brightWhite = new THREE.MeshBasicMaterial({
+    map: whiteTex,
+    color: new THREE.Color(2.4, 2.55, 2.95),
+    transparent: true,
+    side: THREE.DoubleSide,
+  });
+  for (const x of [-4.8, 0, 4.8]) {
     const p = new THREE.Mesh(panelGeo, brightWhite);
-    p.position.set(x, 6.2, 0);
+    p.position.set(x, 6.4, 0);
     p.rotation.x = Math.PI / 2;
-    p.rotation.z = Math.PI / 2;
     envScene.add(p);
   }
-  const leftStrip = new THREE.Mesh(new THREE.PlaneGeometry(20, 1.6), coolBlue);
-  leftStrip.position.set(-7.5, 2.8, 0);
+
+  // Front fill softbox for crisp nose & front-wing sheen
+  const frontFill = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 3.2),
+    new THREE.MeshBasicMaterial({
+      map: whiteTex,
+      color: new THREE.Color(1.8, 2.0, 2.5),
+      transparent: true,
+      side: THREE.DoubleSide,
+    })
+  );
+  frontFill.position.set(0, 3.2, -10.0);
+  envScene.add(frontFill);
+
+  // Cool Milton Keynes blue side strip
+  const leftStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 2.2),
+    new THREE.MeshBasicMaterial({
+      map: blueTex,
+      color: new THREE.Color(0.75, 1.55, 3.8),
+      transparent: true,
+      side: THREE.DoubleSide,
+    })
+  );
+  leftStrip.position.set(-8.2, 2.5, 0);
   leftStrip.rotation.y = Math.PI / 2;
   envScene.add(leftStrip);
 
-  const rightStrip = new THREE.Mesh(new THREE.PlaneGeometry(20, 1.2), warmRed);
-  rightStrip.position.set(7.5, 2.4, 0);
+  // Subtle warm crimson right-rear kicker strip
+  const rightStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 1.6),
+    new THREE.MeshBasicMaterial({
+      map: redTex,
+      color: new THREE.Color(2.9, 0.35, 0.28),
+      transparent: true,
+      side: THREE.DoubleSide,
+    })
+  );
+  rightStrip.position.set(8.2, 2.1, 1.5);
   rightStrip.rotation.y = -Math.PI / 2;
   envScene.add(rightStrip);
 
-  const rt = pmrem.fromScene(envScene, 0.035);
+  const rt = pmrem.fromScene(envScene, 0.03);
+  whiteTex.dispose();
+  blueTex.dispose();
+  redTex.dispose();
+  domeMat.dispose();
   panelGeo.dispose();
   brightWhite.dispose();
-  coolBlue.dispose();
-  warmRed.dispose();
+  (frontFill.material as THREE.Material).dispose();
+  (leftStrip.material as THREE.Material).dispose();
+  (rightStrip.material as THREE.Material).dispose();
   pmrem.dispose();
   return rt.texture;
+}
+
+/** Soft baked ambient-occlusion contact shadow decal under the RB22 chassis and 4 tires. */
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 1024;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, w, h);
+
+  const drawOval = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1.0);
+    g.addColorStop(0.0, `rgba(0,0,0,${alpha})`);
+    g.addColorStop(0.55, `rgba(0,0,0,${alpha * 0.55})`);
+    g.addColorStop(1.0, "rgba(0,0,0,0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Floor/chassis wide soft AO
+  drawOval(w * 0.5, h * 0.52, w * 0.34, h * 0.41, 0.88);
+  // Front wing shadow
+  drawOval(w * 0.5, h * 0.14, w * 0.38, h * 0.08, 0.58);
+  // Rear diffuser shadow
+  drawOval(w * 0.5, h * 0.86, w * 0.28, h * 0.09, 0.62);
+  // 4 dense tire contact patches (front z=-1.62, rear z=+1.72, x=+-0.92 mapped onto 3.2m x 6.6m plane)
+  drawOval(w * (0.5 - 0.92 / 3.2), h * (0.5 - 1.62 / 6.6), 44, 62, 0.96);
+  drawOval(w * (0.5 + 0.92 / 3.2), h * (0.5 - 1.62 / 6.6), 44, 62, 0.96);
+  drawOval(w * (0.5 - 0.91 / 3.2), h * (0.5 + 1.72 / 6.6), 54, 68, 0.98);
+  drawOval(w * (0.5 + 0.91 / 3.2), h * (0.5 + 1.72 / 6.6), 54, 68, 0.98);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Distant wind-tunnel intake honeycomb + fan wall texture for architectural scale. */
+function createHoneycombWallTexture(): THREE.CanvasTexture {
+  const s = 512;
+  const c = document.createElement("canvas");
+  c.width = c.height = s;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#080D18";
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle glowing circular intake shroud
+  const rg = ctx.createRadialGradient(s / 2, s / 2, 40, s / 2, s / 2, s * 0.48);
+  rg.addColorStop(0.0, "rgba(30,91,255,0.22)");
+  rg.addColorStop(0.65, "rgba(18,48,125,0.12)");
+  rg.addColorStop(1.0, "rgba(5,9,18,0.0)");
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, s, s);
+
+  // Fine hexagonal/grid flow-straightener lattice
+  ctx.strokeStyle = "rgba(110,165,255,0.14)";
+  ctx.lineWidth = 1.5;
+  const step = 20;
+  for (let y = 0; y < s; y += step) {
+    for (let x = 0; x < s; x += step) {
+      const off = ((y / step) % 2) * (step * 0.5);
+      ctx.beginPath();
+      ctx.arc(x + off, y, step * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -175,8 +327,11 @@ export class WindTunnelScene {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private composer: EffectComposer;
+  private renderTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
   private envMap: THREE.Texture;
+  private contactShadowTex: THREE.CanvasTexture;
+  private honeycombTex: THREE.CanvasTexture;
 
   private carRig: RB22CarRig;
   private carContainer: THREE.Group;
@@ -221,19 +376,20 @@ export class WindTunnelScene {
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060911);
-    this.scene.fog = new THREE.FogExp2(0x060911, 0.042);
+    this.scene.background = new THREE.Color(0x060a14);
+    this.scene.fog = new THREE.FogExp2(0x060a14, 0.036);
 
     this.envMap = buildStudioEnvironment(this.renderer);
     this.scene.environment = this.envMap;
+    this.scene.environmentIntensity = 1.25;
 
-    this.camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
+    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
     this.camera.position.set(...CAMERA_PRESETS.hero.pos);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -241,73 +397,135 @@ export class WindTunnelScene {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
-    this.controls.minDistance = 2.1;
+    this.controls.minDistance = 2.0;
     this.controls.maxDistance = 14.0;
     this.controls.addEventListener("start", () => {
       this.camTransitioning = false;
     });
 
-    // Post-processing subtle bloom (tuned high threshold so white paint/helmet stays crisp)
-    this.composer = new EffectComposer(this.renderer);
+    // MSAA HalfFloat HDR EffectComposer + OutputPass (enables true ACES Filmic + sRGB!)
+    this.renderTarget = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, this.renderTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.28, 0.32, 0.96);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.20, 0.34, 1.08);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
-    // Lighting
-    const hemi = new THREE.HemisphereLight(0xaec8ff, 0x090c14, 0.55);
+    // Studio Lighting Rig (tightly fitted key shadow + cool blue / crimson rims + floor bounce)
+    const hemi = new THREE.HemisphereLight(0xb8d4ff, 0x0a101d, 0.55);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.SpotLight(0xf4f8ff, 48, 28, Math.PI / 3.4, 0.55, 1.4);
-    keyLight.position.set(-4.5, 6.8, -3.5);
+    const keyLight = new THREE.DirectionalLight(0xf6f9ff, 2.35);
+    keyLight.position.set(-4.2, 6.8, -3.4);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.camera.left = -4.2;
+    keyLight.shadow.camera.right = 4.2;
+    keyLight.shadow.camera.top = 4.2;
+    keyLight.shadow.camera.bottom = -4.2;
+    keyLight.shadow.camera.near = 1.0;
+    keyLight.shadow.camera.far = 16.0;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.015;
     this.scene.add(keyLight);
 
-    const rimBlue = new THREE.DirectionalLight(0x2d7dff, 1.6);
-    rimBlue.position.set(5.5, 3.2, -5.0);
+    const rimBlue = new THREE.DirectionalLight(0x3b8cff, 1.95);
+    rimBlue.position.set(5.6, 3.0, -4.8);
     this.scene.add(rimBlue);
 
-    const rimRed = new THREE.DirectionalLight(0xe10600, 1.15);
-    rimRed.position.set(-4.5, 2.0, 5.2);
+    const rimRed = new THREE.DirectionalLight(0xe81c18, 1.35);
+    rimRed.position.set(-4.8, 2.2, 5.2);
     this.scene.add(rimRed);
 
-    // Rolling road floor
+    // Soft underfloor cyan ambient bounce (kept subtle so glossy belt has no hotspot blob)
+    const underBounce = new THREE.PointLight(0x22d3ee, 0.42, 4.5, 2.0);
+    underBounce.position.set(0, 0.35, 0.2);
+    this.scene.add(underBounce);
+
+    // Rolling road floor (sleek low-contrast dark brushed belt blending cleanly into studio void)
     this.roadTexture = this.createRollingRoadTexture();
-    const floor = new THREE.Mesh(
+    const outerFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(36, 36),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshStandardMaterial({ color: 0x070a12, roughness: 0.88, metalness: 0.15 })
+    );
+    outerFloor.rotation.x = -Math.PI / 2;
+    outerFloor.position.y = -0.004;
+    outerFloor.receiveShadow = true;
+    this.scene.add(outerFloor);
+
+    const beltFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 15.0),
+      new THREE.MeshPhysicalMaterial({
         map: this.roadTexture,
-        color: 0x161b26,
-        roughness: 0.36,
-        metalness: 0.55,
+        color: 0x111723,
+        roughness: 0.42,
+        metalness: 0.42,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.34,
+        envMapIntensity: 0.72,
       })
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    beltFloor.rotation.x = -Math.PI / 2;
+    beltFloor.receiveShadow = true;
+    this.scene.add(beltFloor);
 
-    // Overhead wind-tunnel light strips
-    const barGeo = new THREE.BoxGeometry(0.14, 0.06, 12.0);
-    const barMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.55, 2.0) });
+    // Subtle floor LED guide strips flanking the rolling belt
+    const ledStripGeo = new THREE.BoxGeometry(0.036, 0.010, 13.5);
+    const ledStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 0.92, 1.85) });
+    for (const s of [-1, 1]) {
+      const strip = new THREE.Mesh(ledStripGeo, ledStripMat);
+      strip.position.set(s * 2.24, 0.007, 0);
+      this.scene.add(strip);
+    }
+
+    // Baked Contact Ambient Occlusion shadow decal directly under chassis & 4 tires
+    this.contactShadowTex = createContactShadowTexture();
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 6.6),
+      new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.94,
+      })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.004;
+    this.scene.add(contactShadow);
+
+    // Overhead wind-tunnel light strips (clean ceiling bars, no boxy vertical planes)
+    const barGeo = new THREE.BoxGeometry(0.16, 0.06, 12.5);
+    const barMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.65, 2.2) });
     for (const x of [-2.8, 0.0, 2.8]) {
       const bar = new THREE.Mesh(barGeo, barMat);
       bar.position.set(x, 4.4, 0.0);
       this.scene.add(bar);
     }
 
-    // Tunnel frame ribs for scale depth
-    const archMat = new THREE.MeshStandardMaterial({ color: 0x111726, metalness: 0.7, roughness: 0.4 });
-    for (const z of [-6.0, -2.0, 2.0, 6.0]) {
+    // Tunnel frame ribs for architectural depth
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x101727, metalness: 0.72, roughness: 0.36 });
+    for (const z of [-7.5, -3.5, 0.5, 4.5, 8.5]) {
       for (const s of [-1, 1]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.6, 0.22), archMat);
-        pillar.position.set(s * 6.8, 2.3, z);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.65, 0.24), archMat);
+        pillar.position.set(s * 6.8, 2.32, z);
         this.scene.add(pillar);
       }
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.16, 0.22), archMat);
-      beam.position.set(0, 4.55, z);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(13.85, 0.18, 0.24), archMat);
+      beam.position.set(0, 4.58, z);
       this.scene.add(beam);
     }
+
+    // Distant intake honeycomb flow-straightener wall
+    this.honeycombTex = createHoneycombWallTexture();
+    const intakeWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.6, 5.2),
+      new THREE.MeshBasicMaterial({ map: this.honeycombTex, transparent: true, opacity: 0.85 })
+    );
+    intakeWall.position.set(0, 2.5, -11.5);
+    this.scene.add(intakeWall);
 
     // Car container
     this.carContainer = new THREE.Group();
@@ -491,7 +709,7 @@ export class WindTunnelScene {
         const mat = new THREE.LineBasicMaterial({
           vertexColors: true,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.46,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
@@ -724,8 +942,11 @@ export class WindTunnelScene {
     this.controls.dispose();
     this.carRig.dispose();
     this.roadTexture.dispose();
+    this.contactShadowTex.dispose();
+    this.honeycombTex.dispose();
     this.envMap.dispose();
     this.sliceMat.dispose();
+    this.renderTarget.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

@@ -2,9 +2,17 @@ export type ActiveAeroMode = "straight" | "corner";
 export type Compound = "SOFT" | "MEDIUM" | "HARD";
 export type AppTab = "windtunnel" | "lbm" | "strategy";
 export type WindCameraPreset = "hero" | "frontWing" | "diffuser" | "topDown";
-export type TrackCameraPreset = "overview" | "chaseVer" | "duel";
+export type TrackCameraPreset = "overview" | "chaseVer" | "duel" | "pitExit";
 export type LbmColorMode = "vorticity" | "speed" | "pressure" | "smoke";
 export type LbmPresetId = "rb22_profile" | "active_wing" | "diffuser" | "cylinder";
+
+export interface PitLanePoint {
+  x: number;
+  y: number;
+  z: number;
+  is_tunnel: boolean;
+  is_pit_box: boolean;
+}
 
 export interface TrackPoint {
   x: number;
@@ -56,6 +64,9 @@ export interface SessionPayload {
   driver_a: string;
   driver_b: string;
   track_points: TrackPoint[];
+  pit_lane_points?: PitLanePoint[];
+  pit_entry_progress?: number | null;
+  pit_exit_progress?: number | null;
   tire_models: Record<Compound, TireCompoundModel>;
   source: "bundled" | "fastf1";
 }

@@ -22,13 +22,19 @@ def test_bundled_sessions_valid() -> None:
     resp = client.get("/api/sessions/bundled")
     assert resp.status_code == 200
     items = resp.json()
-    assert len(items) >= 2
+    assert len(items) >= 3
+    ids = {item["id"] for item in items}
+    assert "abudhabi_2026" in ids
     for item in items:
         detail = client.get(f"/api/sessions/bundled/{item['id']}")
         assert detail.status_code == 200
         payload = detail.json()
         assert len(payload["track_points"]) == 360
         assert set(payload["tire_models"].keys()) == {"SOFT", "MEDIUM", "HARD"}
+        if item["id"] == "abudhabi_2026":
+            assert len(payload["pit_lane_points"]) >= 60
+            assert any(p["is_tunnel"] and p["y"] < -2.0 for p in payload["pit_lane_points"])
+            assert any(p["is_pit_box"] for p in payload["pit_lane_points"])
 
 
 def test_fit_tire_degradation_synthetic() -> None:

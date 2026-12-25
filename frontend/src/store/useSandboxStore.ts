@@ -13,14 +13,14 @@ import type {
   WindCameraPreset,
 } from "../types/f1";
 
-const initialSession = FALLBACK_SESSIONS.suzuka_2026;
+const initialSession = FALLBACK_SESSIONS.abudhabi_2026;
 const initialVerStrategy: DriverStrategy = {
   compounds: ["MEDIUM", "HARD"],
-  pit_laps: [21],
+  pit_laps: [22],
 };
 const initialLecStrategy: DriverStrategy = {
   compounds: ["MEDIUM", "HARD"],
-  pit_laps: [23],
+  pit_laps: [25],
 };
 
 const initialSimulation = runLocalMonteCarloFallback({

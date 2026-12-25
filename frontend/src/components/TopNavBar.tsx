@@ -12,6 +12,7 @@ const WIND_CAMS: { id: WindCameraPreset; label: string }[] = [
 
 const TRACK_CAMS: { id: TrackCameraPreset; label: string }[] = [
   { id: "overview", label: "全局" },
+  { id: "pitExit", label: "P房隧道" },
   { id: "chaseVer", label: "追尾 VER" },
   { id: "duel", label: "双车缠斗" },
 ];

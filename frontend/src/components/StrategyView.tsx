@@ -41,6 +41,7 @@ export const StrategyView: React.FC = () => {
     playbackSpeed,
     setPlaybackSpeed,
     trackCameraPreset,
+    setTrackCameraPreset,
     cinemaMode,
     backendOnline,
     sendTelemetryToWindTunnel,
@@ -83,6 +84,8 @@ export const StrategyView: React.FC = () => {
       playbackSpeed,
       gapSeconds: trace?.gap_s ?? initialGapS,
       ghostDeltaSeconds: simResult.median_gap_s,
+      verPitted: Boolean(trace?.ver_pitted),
+      lecPitted: Boolean(trace?.lec_pitted),
     });
   }, [isPlaying, playbackSpeed, currentLap, simResult, initialGapS]);
 
@@ -170,35 +173,62 @@ export const StrategyView: React.FC = () => {
       >
         <div className="hud-panel rounded-2xl p-4 space-y-3.5">
           {/* Circuit selector */}
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex gap-1">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => switchBundled("abudhabi_2026")}
+                  className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer whitespace-nowrap ${
+                    session.id === "abudhabi_2026"
+                      ? "bg-[#1E5BFF]/25 border-cyan-400/60 text-white font-semibold"
+                      : "bg-white/4 border-white/10 text-slate-400"
+                  }`}
+                >
+                  阿布扎比 3D
+                </button>
+                <button
+                  onClick={() => switchBundled("suzuka_2026")}
+                  className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer whitespace-nowrap ${
+                    session.id === "suzuka_2026"
+                      ? "bg-[#1E5BFF]/25 border-blue-400/60 text-white font-semibold"
+                      : "bg-white/4 border-white/10 text-slate-400"
+                  }`}
+                >
+                  铃鹿 3D
+                </button>
+                <button
+                  onClick={() => switchBundled("bahrain_2026")}
+                  className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer whitespace-nowrap ${
+                    session.id === "bahrain_2026"
+                      ? "bg-[#1E5BFF]/25 border-blue-400/60 text-white font-semibold"
+                      : "bg-white/4 border-white/10 text-slate-400"
+                  }`}
+                >
+                  巴林
+                </button>
+              </div>
               <button
-                onClick={() => switchBundled("suzuka_2026")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer ${
-                  session.id === "suzuka_2026"
-                    ? "bg-[#1E5BFF]/25 border-blue-400/60 text-white font-semibold"
-                    : "bg-white/4 border-white/10 text-slate-400"
-                }`}
+                onClick={() => setShowFastF1Modal((v) => !v)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] bg-white/6 hover:bg-white/12 border border-white/12 text-cyan-200 cursor-pointer shrink-0"
               >
-                铃鹿 3D
-              </button>
-              <button
-                onClick={() => switchBundled("bahrain_2026")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer ${
-                  session.id === "bahrain_2026"
-                    ? "bg-[#1E5BFF]/25 border-blue-400/60 text-white font-semibold"
-                    : "bg-white/4 border-white/10 text-slate-400"
-                }`}
-              >
-                巴林
+                <Download className="w-3 h-3" /> FastF1
               </button>
             </div>
-            <button
-              onClick={() => setShowFastF1Modal((v) => !v)}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] bg-white/6 hover:bg-white/12 border border-white/12 text-cyan-200 cursor-pointer"
-            >
-              <Download className="w-3 h-3" /> FastF1 拉取
-            </button>
+            {(session.pit_lane_points?.length ?? 0) > 0 && (
+              <button
+                onClick={() => {
+                  setTrackCameraPreset("pitExit");
+                  showToast("已切换至 P房地下出站通道（Turn 1 上下交错视角）");
+                }}
+                className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  trackCameraPreset === "pitExit"
+                    ? "bg-amber-500/25 border-amber-400/60 text-amber-100 font-semibold shadow-[0_0_14px_rgba(245,158,11,0.28)]"
+                    : "bg-cyan-500/12 border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/20"
+                }`}
+              >
+                <span>特写：P房上下交错出站隧道</span>
+              </button>
+            )}
           </div>
 
           {showFastF1Modal && (

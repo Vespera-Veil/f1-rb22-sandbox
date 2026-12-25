@@ -21,6 +21,14 @@ class TrackPoint(BaseModel):
     sector: Literal[1, 2, 3]
 
 
+class PitLanePoint(BaseModel):
+    x: float
+    y: float
+    z: float
+    is_tunnel: bool = False
+    is_pit_box: bool = False
+
+
 class TireSamplePoint(BaseModel):
     age: int
     delta_s: float
@@ -57,6 +65,9 @@ class SessionPayload(BaseModel):
     driver_a: str = "VER"
     driver_b: str = "LEC"
     track_points: List[TrackPoint]
+    pit_lane_points: List[PitLanePoint] = Field(default_factory=list)
+    pit_entry_progress: Optional[float] = None
+    pit_exit_progress: Optional[float] = None
     tire_models: Dict[Compound, TireCompoundModel]
     source: Literal["bundled", "fastf1"] = "bundled"
 
